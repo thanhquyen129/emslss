@@ -23,12 +23,7 @@ function phutung_echo_code_list(array $codes): void
         $cols = 4;
     }
     $dups = phutung_codes_duplicate_map($codes);
-    $repeat = count($dups);
-    echo '<div class="code-meta">' . $n . ' mã';
-    if ($repeat > 0) {
-        echo ' · ' . $repeat . ' mã lặp';
-    }
-    echo '</div><div class="code-list cols-' . $cols . '">';
+    echo '<div class="code-list cols-' . $cols . '">';
     foreach ($codes as $code) {
         $dup = isset($dups['k:' . $code]);
         echo '<span class="code' . ($dup ? ' dup' : '') . '">' . phutung_h($code) . '</span>';
@@ -154,7 +149,8 @@ function phutung_render_print(array $rows): void
     if ($to === '') { $to = 'Hồ Chí Minh'; }
     $senderAirport = phutung_airport_info($from, 'sender');
     $receiverAirport = phutung_airport_info($to, 'receiver');
-    $dateShow = date('d/m/Y', strtotime($r['request_date']));
+    $ts = strtotime((string) $r['request_date']);
+    $dateShow = $ts ? date('d/m/Y', $ts) : '';
     $vinSerial = trim(trim((string) $r['vin_no']) . ' ' . trim((string) $r['serial_no']));
     if ($vinSerial === '') {
         $vinSerial = '';
@@ -427,10 +423,9 @@ $logoSrc = file_exists($logoFile)
     if ($to === '')   { $to   = 'Hồ Chí Minh'; }
     $senderAirport   = phutung_airport_info($from, 'sender');
     $receiverAirport = phutung_airport_info($to, 'receiver');
-    $dateShow   = date('d/m/Y', strtotime($r['request_date']));
+    $ts = strtotime((string) $r['request_date']);
+    $dateShow   = $ts ? date('d/m/Y', $ts) : '';
     $weightShow = phutung_fmt_weight($r['weight']) . ' (kg)';
-    $awb        = trim((string) $r['airway_bill']);
-    $vinSerial  = trim(trim((string) $r['vin_no']) . ' ' . trim((string) $r['serial_no']));
 ?>
 <main class="sheet">
   <div class="sheet-stt">STT: <strong><?= $sttShow ?></strong></div>
@@ -444,7 +439,7 @@ $logoSrc = file_exists($logoFile)
       <img class="brand-logo" src="<?= $logoSrc ?>" alt="EMS LOGISTICS">
     </div>
     <div class="waybill">
-      ROAD WAYBILL: <span class="awb-no"><?= phutung_h($awb !== '' ? $awb : '&lt;mã vận đơn&gt;') ?></span><br>
+      ROAD WAYBILL<br>
       Tỉnh nhận (To): <strong><?= phutung_h($receiverAirport['province']) ?></strong><br>
       Số hiệu chuyến bay: <strong><?= phutung_h(phutung_format_flight_no($r['flight_no'], $from, $to)) ?></strong>
     </div>
@@ -495,8 +490,6 @@ $logoSrc = file_exists($logoFile)
           <table>
             <tr><td>Số kiện</td><td class="val-bold"><?= (int) $r['package_count'] ?></td></tr>
             <tr><td>K.lượng/Weight</td><td class="val-red"><?= phutung_h($weightShow) ?></td></tr>
-            <tr><td>Số VIN</td><td><?= phutung_h(trim((string) $r['vin_no']) !== '' ? trim((string) $r['vin_no']) : '...') ?></td></tr>
-            <tr><td>Số Serial</td><td><?= phutung_h(trim((string) $r['serial_no']) !== '' ? trim((string) $r['serial_no']) : '...') ?></td></tr>
             <tr><td>Số CBM</td><td>................. CBM</td></tr>
             <tr><td>Dịch vụ cộng thêm/Services</td><td>..........................</td></tr>
             <tr><td>Nội dung hàng/Content</td><td>: ..........................</td></tr>
@@ -632,7 +625,8 @@ function phutung_export_excel(array $rows, string $filenameBase = 'bang_ke'): vo
         $stt = (int) (!empty($r['stt']) ? $r['stt'] : (!empty($r['_stt']) ? $r['_stt'] : $idx));
         $sumPkg += (int) $r['package_count'];
         $sumW += (float) $r['weight'];
-        $dateShow = date('d/m/Y', strtotime($r['request_date']));
+        $ts = strtotime((string) $r['request_date']);
+        $dateShow = $ts ? date('d/m/Y', $ts) : '';
         $doShow = phutung_codes_join(phutung_codes_from_storage((string) ($r['do_codes'] ?? '')));
         $wbShow = phutung_codes_join(phutung_codes_from_storage((string) ($r['waybill_nos'] ?? '')));
         ?>
