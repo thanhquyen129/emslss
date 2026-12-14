@@ -198,13 +198,13 @@ function phutung_render_print(array $rows): void
           <td colspan="2">
             <div class="sec-title">Thông tin gửi/Sender</div>
             <div class="lbl">Họ tên người gửi/Sender:</div>
-            <div class="line filled">Công Ty EMS Logistics</div>
+            <div class="line filled">Cty EMS - TT Log HCM</div>
             <div class="lbl">Địa chỉ/Address:</div>
-            <div class="line">&nbsp;</div>
+            <div class="line filled">345 Tân Sơn giao</div>
             <div class="lbl">Quận/huyện (District):</div>
-            <div class="line filled"><?= phutung_h($senderAirport['name']) ?></div>
+            <div class="line filled">Sân bay Tân Sơn Nhất</div>
             <div class="lbl">Tỉnh/ Thành phố (Province):</div>
-            <div class="line">&nbsp;</div>
+            <div class="line filled">Hồ Chí Minh</div>
             <div class="lbl">Điện thoại/Phone:</div>
             <div class="line">&nbsp;</div>
           </td>
@@ -449,10 +449,10 @@ $logoSrc = file_exists($logoFile)
     <!-- Sender -->
     <div class="cell">
       <div class="title">Thông tin gửi/Sender</div>
-      <div class="row">Họ tên người gửi/Sender: <span class="line medium filled">Công Ty EMS Logistics</span></div>
-      <div class="row">Địa chỉ/Address: <span class="line wide"></span></div>
-      <div class="row">Quận/huyện (District): <span class="line wide filled"><?= phutung_h($senderAirport['name']) ?></span></div>
-      <div class="row">Tỉnh/Thành phố (Province): <span class="line wide"></span></div>
+      <div class="row">Họ tên người gửi/Sender: <span class="line medium filled">Cty EMS - TT Log HCM</span></div>
+      <div class="row">Địa chỉ/Address: <span class="line wide filled">345 Tân Sơn giao</span></div>
+      <div class="row">Quận/huyện (District): <span class="line wide filled">Sân bay Tân Sơn Nhất</span></div>
+      <div class="row">Tỉnh/Thành phố (Province): <span class="line wide filled">Hồ Chí Minh</span></div>
       <div class="row">Điện thoại/Phone: <span class="line wide"></span></div>
     </div>
 
