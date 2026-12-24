@@ -326,7 +326,8 @@ function emslss_csv_row(array $cells): string
 
 function emslss_export_send_csv(string $filename, callable $writer): void
 {
-    if (ob_get_level()) {
+    @ini_set('display_errors', '0');
+    while (ob_get_level() > 0) {
         ob_end_clean();
     }
     header('Content-Type: text/csv; charset=UTF-8');
@@ -439,14 +440,106 @@ function emslss_export_milestones_sql(): string
                 MIN(CASE WHEN status = 'failed' THEN created_at END) AS failed_at,
                 MIN(CASE WHEN status = 'cancelled' THEN created_at END) AS cancelled_at
             FROM emslss_tracking
+            WHERE status IN ('picked_up', 'in_transit', 'assigned_delivery', 'delivered', 'failed', 'cancelled')
             GROUP BY order_id
         ) milestones ON milestones.order_id = o.id
     ";
 }
 
-function emslss_export_detail_sql(string $whereSql): string
+function emslss_export_detail_sql(string $whereSql, ?array $columnKeys = null): string
 {
-    $milestones = emslss_export_milestones_sql();
+    $colSet = $columnKeys === null ? null : array_flip($columnKeys);
+
+    $needMilestones = $colSet === null
+        || str_contains($whereSql, 'milestones.')
+        || isset($colSet['picked_up_at'])
+        || isset($colSet['in_transit_at'])
+        || isset($colSet['assigned_delivery_at'])
+        || isset($colSet['delivered_at'])
+        || isset($colSet['failed_at'])
+        || isset($colSet['cancelled_at']);
+
+    $milestonesJoin = $needMilestones ? emslss_export_milestones_sql() : '';
+    $milestonesSelect = $needMilestones
+        ? 'milestones.picked_up_at, milestones.in_transit_at,
+            milestones.assigned_delivery_at, milestones.delivered_at,
+            milestones.failed_at, milestones.cancelled_at,'
+        : 'NULL AS picked_up_at, NULL AS in_transit_at,
+            NULL AS assigned_delivery_at, NULL AS delivered_at,
+            NULL AS failed_at, NULL AS cancelled_at,';
+
+    $needCargoDesc = $colSet === null || isset($colSet['cargo_description']);
+    $needRejectReason = $colSet === null || isset($colSet['lss_reject_reason']) || isset($colSet['billable_group']);
+    $needRecipientName = $colSet === null || isset($colSet['delivery_recipient_name']);
+    $needDeliveryNote = $colSet === null || isset($colSet['delivery_note']);
+    $needFailNote = $colSet === null || isset($colSet['fail_note']);
+    $needSignature = $colSet === null || isset($colSet['has_signature']);
+
+    $metaKeys = [];
+    $metaAggCols = [];
+    if ($needCargoDesc) {
+        $metaKeys[] = "'cargo_description'";
+        $metaAggCols[] = "SUBSTRING(MAX(CASE WHEN meta_key = 'cargo_description' THEN CONCAT(LPAD(id, 12, '0'), COALESCE(meta_value, '')) END), 13) AS cargo_description";
+    }
+    if ($needRejectReason) {
+        $metaKeys[] = "'lss_reject_reason'";
+        $metaAggCols[] = "SUBSTRING(MAX(CASE WHEN meta_key = 'lss_reject_reason' THEN CONCAT(LPAD(id, 12, '0'), COALESCE(meta_value, '')) END), 13) AS lss_reject_reason";
+    }
+    if ($needRecipientName) {
+        $metaKeys[] = "'delivery_recipient_name'";
+        $metaAggCols[] = "SUBSTRING(MAX(CASE WHEN meta_key = 'delivery_recipient_name' THEN CONCAT(LPAD(id, 12, '0'), COALESCE(meta_value, '')) END), 13) AS delivery_recipient_name";
+    }
+    if ($needDeliveryNote) {
+        $metaKeys[] = "'delivery_note'";
+        $metaAggCols[] = "SUBSTRING(MAX(CASE WHEN meta_key = 'delivery_note' THEN CONCAT(LPAD(id, 12, '0'), COALESCE(meta_value, '')) END), 13) AS delivery_note";
+    }
+    if ($needFailNote) {
+        $metaKeys[] = "'fail_note'";
+        $metaAggCols[] = "GROUP_CONCAT(CASE WHEN meta_key = 'fail_note' THEN meta_value END ORDER BY id ASC SEPARATOR ' | ') AS fail_note";
+    }
+    if ($needSignature) {
+        $metaKeys[] = "'customer_signature'";
+        $metaAggCols[] = "SUM(CASE WHEN meta_key = 'customer_signature' THEN 1 ELSE 0 END) AS has_signature";
+    }
+
+    $metaJoin = '';
+    if ($metaKeys !== []) {
+        $metaJoin = "
+        LEFT JOIN (
+            SELECT
+                order_id,
+                " . implode(",\n                ", $metaAggCols) . "
+            FROM emslss_order_meta
+            WHERE meta_key IN (" . implode(', ', $metaKeys) . ")
+            GROUP BY order_id
+        ) meta_agg ON meta_agg.order_id = o.id
+        ";
+    }
+
+    $needImages = $colSet === null || isset($colSet['pickup_image_count']) || isset($colSet['delivery_image_count']);
+    $imgJoin = '';
+    if ($needImages) {
+        $imgJoin = "
+        LEFT JOIN (
+            SELECT
+                order_id,
+                SUM(CASE WHEN image_path LIKE '%/pickup/%' OR image_path LIKE '%pickup%' THEN 1 ELSE 0 END) AS pickup_image_count,
+                SUM(CASE WHEN image_path LIKE '%/delivery/%' OR image_path LIKE '%delivery%' THEN 1 ELSE 0 END) AS delivery_image_count
+            FROM emslss_images
+            GROUP BY order_id
+        ) img_agg ON img_agg.order_id = o.id
+        ";
+    }
+
+    $cargoDescSel = $needCargoDesc ? 'meta_agg.cargo_description' : 'NULL AS cargo_description';
+    $rejectReasonSel = $needRejectReason ? 'meta_agg.lss_reject_reason' : 'NULL AS lss_reject_reason';
+    $recipientNameSel = $needRecipientName ? 'meta_agg.delivery_recipient_name' : 'NULL AS delivery_recipient_name';
+    $deliveryNoteSel = $needDeliveryNote ? 'meta_agg.delivery_note' : 'NULL AS delivery_note';
+    $failNoteSel = $needFailNote ? 'meta_agg.fail_note' : 'NULL AS fail_note';
+    $pickupImgSel = $needImages ? 'COALESCE(img_agg.pickup_image_count, 0) AS pickup_image_count' : '0 AS pickup_image_count';
+    $deliveryImgSel = $needImages ? 'COALESCE(img_agg.delivery_image_count, 0) AS delivery_image_count' : '0 AS delivery_image_count';
+    $hasSigSel = $needSignature ? 'COALESCE(meta_agg.has_signature, 0) AS has_signature' : '0 AS has_signature';
+
     return "
         SELECT
             o.id, o.ems_code, o.status, o.service_type,
@@ -457,21 +550,21 @@ function emslss_export_detail_sql(string $whereSql): string
             o.cargo_type, o.weight, o.created_at, o.updated_at,
             pu.full_name AS pickup_shipper_name,
             du.full_name AS delivery_shipper_name,
-            milestones.picked_up_at, milestones.in_transit_at,
-            milestones.assigned_delivery_at, milestones.delivered_at,
-            milestones.failed_at, milestones.cancelled_at,
-            (SELECT meta_value FROM emslss_order_meta WHERE order_id = o.id AND meta_key = 'cargo_description' ORDER BY id DESC LIMIT 1) AS cargo_description,
-            (SELECT meta_value FROM emslss_order_meta WHERE order_id = o.id AND meta_key = 'lss_reject_reason' ORDER BY id DESC LIMIT 1) AS lss_reject_reason,
-            (SELECT meta_value FROM emslss_order_meta WHERE order_id = o.id AND meta_key = 'delivery_recipient_name' ORDER BY id DESC LIMIT 1) AS delivery_recipient_name,
-            (SELECT meta_value FROM emslss_order_meta WHERE order_id = o.id AND meta_key = 'delivery_note' ORDER BY id DESC LIMIT 1) AS delivery_note,
-            (SELECT GROUP_CONCAT(meta_value ORDER BY id ASC SEPARATOR ' | ') FROM emslss_order_meta WHERE order_id = o.id AND meta_key = 'fail_note') AS fail_note,
-            (SELECT COUNT(*) FROM emslss_images i WHERE i.order_id = o.id AND (i.image_path LIKE '%/pickup/%' OR i.image_path LIKE '%pickup%')) AS pickup_image_count,
-            (SELECT COUNT(*) FROM emslss_images i WHERE i.order_id = o.id AND (i.image_path LIKE '%/delivery/%' OR i.image_path LIKE '%delivery%')) AS delivery_image_count,
-            (SELECT COUNT(*) FROM emslss_order_meta m WHERE m.order_id = o.id AND m.meta_key = 'customer_signature') AS has_signature
+            $milestonesSelect
+            $cargoDescSel,
+            $rejectReasonSel,
+            $recipientNameSel,
+            $deliveryNoteSel,
+            $failNoteSel,
+            $pickupImgSel,
+            $deliveryImgSel,
+            $hasSigSel
         FROM emslss_orders o
         LEFT JOIN emslss_users pu ON pu.id = o.pickup_shipper_id
         LEFT JOIN emslss_users du ON du.id = o.delivery_shipper_id
-        $milestones
+        $milestonesJoin
+        $metaJoin
+        $imgJoin
         WHERE $whereSql
         ORDER BY o.created_at DESC, o.id DESC
     ";
@@ -479,12 +572,15 @@ function emslss_export_detail_sql(string $whereSql): string
 
 function emslss_export_count_filtered(mysqli $conn, string $whereSql, string $types, array $params): int
 {
-    $sql = 'SELECT COUNT(*) AS c FROM emslss_orders o ' . emslss_export_milestones_sql() . ' WHERE ' . $whereSql;
+    $milestones = str_contains($whereSql, 'milestones.') ? emslss_export_milestones_sql() : '';
+    $sql = 'SELECT COUNT(*) AS c FROM emslss_orders o ' . $milestones . ' WHERE ' . $whereSql;
     $res = emslss_export_run_query($conn, $sql, $types, $params);
     if (!$res) {
         return 0;
     }
-    return (int) ($res->fetch_assoc()['c'] ?? 0);
+    $count = (int) ($res->fetch_assoc()['c'] ?? 0);
+    $res->free();
+    return $count;
 }
 
 function emslss_export_preview_limit(): int
@@ -494,7 +590,7 @@ function emslss_export_preview_limit(): int
 
 function emslss_export_summary_shipper_sql(string $whereSql): string
 {
-    $milestones = emslss_export_milestones_sql();
+    $milestones = str_contains($whereSql, 'milestones.') ? emslss_export_milestones_sql() : '';
     return "
         SELECT
             COALESCE(du.full_name, pu.full_name, '(chưa gán)') AS shipper_name,
@@ -515,7 +611,7 @@ function emslss_export_summary_shipper_sql(string $whereSql): string
 
 function emslss_export_summary_status_sql(string $whereSql): string
 {
-    $milestones = emslss_export_milestones_sql();
+    $milestones = str_contains($whereSql, 'milestones.') ? emslss_export_milestones_sql() : '';
     return "
         SELECT o.status, o.service_type,
             COUNT(*) AS cnt_orders,
@@ -534,11 +630,21 @@ function emslss_export_run_query(mysqli $conn, string $sql, string $types, array
     if (!$stmt) {
         return false;
     }
-    if ($types !== '') {
-        $stmt->bind_param($types, ...$params);
+    try {
+        if ($types !== '') {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $stmt->close();
+        return $result;
+    } catch (Throwable $e) {
+        try {
+            @$stmt->close();
+        } catch (Throwable $ignored) {
+        }
+        throw $e;
     }
-    $stmt->execute();
-    return $stmt->get_result();
 }
 
 function emslss_export_filename(string $prefix): string
