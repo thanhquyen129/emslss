@@ -5,6 +5,8 @@ safeExecute(function(){
 
     global $conn;
 
+    setApiErrorLogSource('EMS_CANCEL_ERROR');
+
     requireApiKey();
     requireMethod('POST');
 
