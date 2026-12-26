@@ -74,11 +74,14 @@ function ems_ems_api_sources(): array
     return [
         'EMS_PUSH',
         'EMS_PUSH_DUPLICATE',
+        'EMS_PUSH_ERROR',
         'EMS_CANCEL',
+        'EMS_CANCEL_ERROR',
         'CALLBACK_PICKUP',
         'CALLBACK_DELIVERY',
         'CALLBACK_CANCEL',
         'CALLBACK_FAIL',
         'CALLBACK_DEAD',
+        'SYSTEM_ERROR',
     ];
 }

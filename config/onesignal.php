@@ -102,6 +102,7 @@ function emslss_onesignal_send(array $payload): array
             'Authorization: Key ' . $c['rest_api_key'],
         ],
         CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+        CURLOPT_CONNECTTIMEOUT => 3,
         CURLOPT_TIMEOUT => (int)($c['timeout'] ?? 8),
     ]);
 

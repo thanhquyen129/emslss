@@ -14,7 +14,6 @@ $source = trim($_GET['source'] ?? '');
 $keyword = trim($_GET['keyword'] ?? '');
 $page = max(1, intval($_GET['page'] ?? 1));
 $perPage = 30;
-$offset = ($page - 1) * $perPage;
 
 $where = [];
 $types = '';
@@ -44,6 +43,10 @@ if ($types !== '') {
 $countStmt->execute();
 $total = intval(($countStmt->get_result()->fetch_assoc()['total'] ?? 0));
 $totalPages = max(1, (int)ceil($total / $perPage));
+if ($page > $totalPages) {
+    $page = $totalPages;
+}
+$offset = ($page - 1) * $perPage;
 
 $listSql = "
     SELECT id, source, payload, response, created_at
@@ -67,6 +70,35 @@ $sourceRes = $conn->query("
     GROUP BY source
     ORDER BY c DESC, source ASC
 ");
+
+function admin_api_log_page_url(int $pageNum, string $source, string $keyword): string
+{
+    $qs = [];
+    if ($source !== '') {
+        $qs['source'] = $source;
+    }
+    if ($keyword !== '') {
+        $qs['keyword'] = $keyword;
+    }
+    $qs['page'] = $pageNum;
+    return '?' . http_build_query($qs);
+}
+
+function admin_api_log_badge_class(string $src): string
+{
+    if (in_array($src, ['EMS_PUSH_ERROR', 'EMS_CANCEL_ERROR', 'SYSTEM_ERROR', 'CALLBACK_FAIL', 'CALLBACK_DEAD'], true)) {
+        return 'bg-danger';
+    }
+    if ($src === 'EMS_PUSH_DUPLICATE') {
+        return 'bg-warning text-dark';
+    }
+    return 'bg-dark';
+}
+
+$rangeStart = $total > 0 ? ($offset + 1) : 0;
+$rangeEnd = min($offset + $perPage, $total);
+$winStart = max(1, $page - 2);
+$winEnd = min($totalPages, $page + 2);
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -134,7 +166,7 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; margin: 0;
                     <?php while($row = $logs->fetch_assoc()): ?>
                     <tr>
                         <td><?= intval($row['id']) ?></td>
-                        <td><span class="badge bg-dark"><?= htmlspecialchars($row['source']) ?></span></td>
+                        <td><span class="badge <?= admin_api_log_badge_class((string)$row['source']) ?>"><?= htmlspecialchars($row['source']) ?></span></td>
                         <td><pre><?= htmlspecialchars($row['payload']) ?></pre></td>
                         <td><pre><?= htmlspecialchars($row['response']) ?></pre></td>
                         <td><?= htmlspecialchars($row['created_at']) ?></td>
@@ -147,17 +179,66 @@ pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; margin: 0;
     </div>
 
     <?php if ($totalPages > 1): ?>
-    <nav class="mt-3">
-        <ul class="pagination">
-            <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-            <li class="page-item <?= $p === $page ? 'active' : '' ?>">
-                <a class="page-link" href="?source=<?= urlencode($source) ?>&keyword=<?= urlencode($keyword) ?>&page=<?= $p ?>">
-                    <?= $p ?>
-                </a>
-            </li>
-            <?php endfor; ?>
-        </ul>
-    </nav>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+        <small class="text-muted">
+            Hiển thị <?= $rangeStart ?>–<?= $rangeEnd ?> / <?= $total ?> logs (Trang <?= $page ?> / <?= $totalPages ?>)
+        </small>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <nav aria-label="Phân trang API Logs">
+                <ul class="pagination pagination-sm mb-0 flex-wrap">
+                    <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+                        <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url(1, $source, $keyword)) ?>" title="Trang đầu">«</a>
+                    </li>
+                    <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+                        <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url(max(1, $page - 1), $source, $keyword)) ?>" title="Trang trước">‹</a>
+                    </li>
+
+                    <?php if ($winStart > 1): ?>
+                        <li class="page-item">
+                            <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url(1, $source, $keyword)) ?>">1</a>
+                        </li>
+                        <?php if ($winStart > 2): ?>
+                            <li class="page-item disabled"><span class="page-link">…</span></li>
+                        <?php endif; ?>
+                    <?php endif; ?>
+
+                    <?php for ($p = $winStart; $p <= $winEnd; $p++): ?>
+                        <li class="page-item <?= $p === $page ? 'active' : '' ?>">
+                            <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url($p, $source, $keyword)) ?>"><?= $p ?></a>
+                        </li>
+                    <?php endfor; ?>
+
+                    <?php if ($winEnd < $totalPages): ?>
+                        <?php if ($winEnd < $totalPages - 1): ?>
+                            <li class="page-item disabled"><span class="page-link">…</span></li>
+                        <?php endif; ?>
+                        <li class="page-item">
+                            <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url($totalPages, $source, $keyword)) ?>"><?= $totalPages ?></a>
+                        </li>
+                    <?php endif; ?>
+
+                    <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+                        <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url(min($totalPages, $page + 1), $source, $keyword)) ?>" title="Trang sau">›</a>
+                    </li>
+                    <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+                        <a class="page-link" href="<?= htmlspecialchars(admin_api_log_page_url($totalPages, $source, $keyword)) ?>" title="Trang cuối">»</a>
+                    </li>
+                </ul>
+            </nav>
+
+            <form method="GET" class="d-flex align-items-center gap-1">
+                <?php if ($source !== ''): ?>
+                    <input type="hidden" name="source" value="<?= htmlspecialchars($source) ?>">
+                <?php endif; ?>
+                <?php if ($keyword !== ''): ?>
+                    <input type="hidden" name="keyword" value="<?= htmlspecialchars($keyword) ?>">
+                <?php endif; ?>
+                <input type="number" name="page" min="1" max="<?= $totalPages ?>" value="<?= $page ?>"
+                       class="form-control form-control-sm" style="width:76px" aria-label="Đến trang">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Đi</button>
+            </form>
+        </div>
+    </div>
     <?php endif; ?>
 </div>
 
